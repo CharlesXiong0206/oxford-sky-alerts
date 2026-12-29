@@ -13,6 +13,9 @@ dedupe:                       # 已推送过的事件，满足任一条件才再
   time_shift_minutes: 60      # 最佳时段移动
   keep_days: 60               # 去重记录保留天数
 
+special_only: true # 只推送特别的天象：火烧云级别霞光、流星雨、日月食、极光、彗星、超级月亮、雾凇、行星极近相合；没有就不推送。改为 false 恢复全部
+special_min_meteors: 10 # 流星雨：估计每小时可见数 >= 此值才算特别
+
 rare_score: 75                # 静默检查日：评分 >= 此值才加报
 
 cloud:                        # 总云量（%）
