@@ -82,6 +82,7 @@ def exact(ctx, a, b):
                            f"牛津近郊粗估每小时最多约{max(1, round(r))}颗",
                       tip=f"每小时最多约{max(1, round(r))}颗，极大 {ck.day(s['peak_time'])} {ck.hm(s['peak_time'])}"
                           + ("，有月光干扰" if s["moon_alt"] > 0 and s["illum"] > .1 else ""))
+        e.extra["rate"] = r
         out.append(e)
     for x in sky.lunar_eclipses(a, b):
         if not x["visible"]:
@@ -190,7 +191,7 @@ def glow_summary(ctx):
         return head + "云层数据不足，无法评分"
     miss = f"{len(rows) - len(ok)}次缺数据未评分" if len(ok) < len(rows) else ""
     typ, t, _, s, _, score = max(ok, key=lambda r: r[5])
-    if score >= G["report_score"]:
+    if score >= G["report_score"] or ctx.cfg.get("special_only"):   # 只推特别天象时，不提普通霞光
         return head + miss if miss else ""
     return head + f"{days}天内无达标，最高 {ck.day(t)}{'朝霞' if typ == 'sunrise' else '晚霞'} {score:.0f}/100" + \
         ("（模式分歧大）" if s[1] > G["disagree"] else "") + (f"；{miss}" if miss else "")
@@ -366,6 +367,18 @@ def comet_events(ctx):
     return out
 
 
+def special(e, cfg):
+    """是否“特别”。普通霞光、晴夜、雾、行星大距/冲日、月亮与行星靠近都不算。"""
+    return {"霞光": e.rare,                                       # 火烧云级别，且在可预报范围内
+            "流星雨": e.extra.get("rate", 0) >= cfg.get("special_min_meteors", 10),
+            "月食": "半影" not in e.title, "行星相合": e.rare, "雾景": "雾凇" in e.title,
+            "观星夜": False, "行星": False}.get(e.kind, True)
+
+
+def keep(evs, cfg):
+    return [e for e in evs if special(e, cfg)] if cfg.get("special_only") else evs
+
+
 def collect(ctx):
     ev = exact(ctx, ctx.now, ctx.end) + glows(ctx) + stars(ctx) + aurora_forecast(ctx) + fogs(ctx) + comet_events(ctx)
-    return sorted(ev, key=lambda e: (-e.score, e.start))
+    return sorted(keep(ev, ctx.cfg), key=lambda e: (-e.score, e.start))

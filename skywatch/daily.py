@@ -95,7 +95,7 @@ def outlook(ctx, shown=()):
     """详细预报期之后的天象；上文列过的不再重复。"""
     a, b = ctx.now, ctx.now + timedelta(days=ctx.cfg["schedule"]["outlook_days"])
     ck = ctx.clock
-    evs = sorted((e for e in events.exact(ctx, a, b) if e.id not in shown), key=lambda e: e.start)
+    evs = sorted((e for e in events.keep(events.exact(ctx, a, b), ctx.cfg) if e.id not in shown), key=lambda e: e.start)
     lines = [f"• {ck.span(e.start, e.end)} {e.title}" + (f"（{e.tip}）" if e.kind in ("日食", "月食", "流星雨") else "") for e in evs]
     return f"📅 {ctx.cfg['schedule']['outlook_days']}天内还有\n" + "\n".join(lines) if lines else ""
 
@@ -128,11 +128,14 @@ def build(ctx, state, force=False):
             sent[k]["gone"] = True
         return ("extra" if blocks else "quiet"), "加报：" + (pick[0][0].title if pick else "预报变化"), blocks, st
 
+    # 只推特别天象：没有新的可看、也没有需要更正的，就不推送；不更新 last_report，之后一出现就能及时汇报
+    if cfg.get("special_only") and not force and not gone and not any(e.visible != "看不到" or c for e, c in new):
+        return "quiet", "", [], st
     top = new[:cfg["schedule"]["max_items"]]
     good = [x for x in evs if x.visible != "看不到"]
     blocks = []
     if not good:
-        blocks.append(f"未来{cfg['schedule']['detail_days']}天没有值得专门看的天象" if not isinstance(ctx.weather, SourceError)
+        blocks.append(f"未来{cfg['schedule']['detail_days']}天没有特别的天象" if not isinstance(ctx.weather, SourceError)
                       else "云量未获取到，无法判断朝晚霞和晴夜")
     # 看不到的精确天象压缩成一行
     hid = [(e, c) for e, c in top if e.visible == "看不到"]
