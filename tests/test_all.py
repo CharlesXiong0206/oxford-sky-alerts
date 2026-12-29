@@ -91,23 +91,45 @@ def test_glow_disagreement_low_confidence():
 
 def test_glow_summary():
     low = events.glow_summary(ctx(NOW, wx(NOW)))                 # 无云：不达标，但要说明最高分
-    assert "没有达到55分门槛" in low and "最高：" in low and "•" not in low
-    c = ctx(NOW, wx(NOW, home_cloud_cover_high=55, home_cloud_cover=55))
-    good = events.glow_summary(c)
-    assert good.count("•") == len(events.glows(c)) > 0 and "火烧云级别" in good and "趋势参考" in good
+    assert "无达标，最高" in low and "\n" not in low
+    assert events.glow_summary(ctx(NOW, wx(NOW, home_cloud_cover_high=55, home_cloud_cover=55))) == ""   # 达标的在正文，不重复
     w = wx(NOW)
     for v in ("cloud_cover_low", "cloud_cover_mid", "cloud_cover_high"):
         w.data["home"][v][:] = float("nan")                      # 缺数据不能说成“评分低”
-    assert "数据不足" in events.glow_summary(ctx(NOW, w)) and "没有达到" not in events.glow_summary(ctx(NOW, w))
+    assert "数据不足" in events.glow_summary(ctx(NOW, w)) and "无达标" not in events.glow_summary(ctx(NOW, w))
     assert "未获取到" in events.glow_summary(ctx(NOW))
 
 
 def test_glow_summary_only_in_report():
     m, _, b, st = daily.build(ctx(NOW, wx(NOW)), {})
-    assert m == "report" and sum("朝晚霞概况" in x for x in b) == 1
+    assert m == "report" and sum("🌅" in x for x in b) == 1
     n2 = NOW + timedelta(days=1)
     m, _, b, _ = daily.build(ctx(n2, wx(n2)), st)
     assert m == "quiet" and not b                                # 静默日不因概况而推送
+
+
+def test_report_is_concise(monkeypatch):
+    monkeypatch.delenv("SUNSETHUE_API_KEY", raising=False)
+    n = D(2026, 12, 31, 8)
+    c = ctx(n, wx(n))
+    t = "\n\n".join(daily.build(c, {})[2])
+    assert "Sunsethue" not in t and "来源" not in t and "Open-Meteo" in t
+    assert t.count("象限仪座流星雨") == 1 and "超级月亮" in t      # 正文列过的，后面不再重复
+    assert t.count("🌌") == 1 and t.count("无月晴夜") == 1         # 观星夜合并
+    monkeypatch.setenv("SUNSETHUE_API_KEY", "k")                 # 配了密钥却失败，仍要提示
+    assert "Sunsethue" in "\n".join(daily.build(c, {})[2])
+
+
+def test_no_past_events():
+    n = D(2027, 1, 4, 12)                                        # 象限仪座已结束
+    evs = daily.build(ctx(n, wx(n)), {})
+    assert "象限仪座" not in "\n".join(evs[2])
+
+
+def test_solar_eclipse_push_keeps_warning():
+    n = D(2027, 7, 31, 8)
+    assert "必须戴合格的日食眼镜" in "\n".join(daily.build(ctx(n), {})[2])
+    assert "必须戴合格的日食眼镜" in "\n".join(daily.build(ctx(n - timedelta(days=20)), {})[2])   # 远期列表里也要有
 
 
 def test_fog_needs_models():
@@ -128,7 +150,7 @@ def test_dedupe_and_change():
     assert m == "report"
     n2 = NOW + timedelta(days=1)
     m, _, b, st2 = daily.build(ctx(n2, wx(n2, home_cloud_cover_high=55, home_cloud_cover=55)), st)
-    assert not any("🟡 晚霞" in x and "1月13日" in x for x in b)   # 不重复
+    assert not any(x.startswith("🟡 晚霞") and "1月13日" in x for x in b)   # 不重复
     m, _, b, st3 = daily.build(ctx(n2, wx(n2, cloud_cover_low=100, cloud_cover=100)), st)
     assert m == "extra" and any("转差" in x for x in b)
     m, _, b, _ = daily.build(ctx(n2, wx(n2, cloud_cover_low=100, cloud_cover=100)), st3)
