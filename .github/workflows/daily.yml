@@ -1,0 +1,52 @@
+name: 每日天象
+on:
+  schedule:
+    # 提前触发，由程序等到 8:00 再发，以抵消 GitHub 的常见延迟；时区自动处理夏令时
+    - cron: "37 7 * * *"
+      timezone: "Europe/London"
+    # 备用：上一次被丢弃时补发；已成功则自动跳过
+    - cron: "23 9 * * *"
+      timezone: "Europe/London"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "test=发测试播报（不影响去重）；report=立即正式汇报；auto=按规则运行"
+        type: choice
+        options: [test, report, auto]
+        default: test
+permissions:
+  contents: write
+concurrency:
+  group: daily
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      SUNSETHUE_API_KEY: ${{ secrets.SUNSETHUE_API_KEY }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13", cache: pip}
+      - run: pip install -q -r requirements.txt
+      - name: 运行
+        env:
+          MODE: ${{ inputs.mode || 'schedule' }}
+        run: |
+          case "$MODE" in
+            test) python -m skywatch.daily --test ;;
+            report) python -m skywatch.daily --mode report ;;
+            auto) python -m skywatch.daily ;;
+            *) python -m skywatch.daily --wait ;;
+          esac
+      - name: 失败通知
+        if: failure()
+        run: python -m skywatch.watchdog fail 每日天象
+      - name: 保存状态
+        if: always()
+        run: bash scripts/save_state.sh
