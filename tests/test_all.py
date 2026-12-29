@@ -89,6 +89,27 @@ def test_glow_disagreement_low_confidence():
     assert e.confidence == "低" and "分歧" in e.why and "Sunsethue" in e.sources
 
 
+def test_glow_summary():
+    low = events.glow_summary(ctx(NOW, wx(NOW)))                 # 无云：不达标，但要说明最高分
+    assert "没有达到55分门槛" in low and "最高：" in low and "•" not in low
+    c = ctx(NOW, wx(NOW, home_cloud_cover_high=55, home_cloud_cover=55))
+    good = events.glow_summary(c)
+    assert good.count("•") == len(events.glows(c)) > 0 and "火烧云级别" in good and "趋势参考" in good
+    w = wx(NOW)
+    for v in ("cloud_cover_low", "cloud_cover_mid", "cloud_cover_high"):
+        w.data["home"][v][:] = float("nan")                      # 缺数据不能说成“评分低”
+    assert "数据不足" in events.glow_summary(ctx(NOW, w)) and "没有达到" not in events.glow_summary(ctx(NOW, w))
+    assert "未获取到" in events.glow_summary(ctx(NOW))
+
+
+def test_glow_summary_only_in_report():
+    m, _, b, st = daily.build(ctx(NOW, wx(NOW)), {})
+    assert m == "report" and sum("朝晚霞概况" in x for x in b) == 1
+    n2 = NOW + timedelta(days=1)
+    m, _, b, _ = daily.build(ctx(n2, wx(n2)), st)
+    assert m == "quiet" and not b                                # 静默日不因概况而推送
+
+
 def test_fog_needs_models():
     es = events.fogs(ctx(NOW, wx(NOW, weather_code=48, temperature_2m=-3, visibility=300)))
     assert es and es[0].title == "雾凇可能"
