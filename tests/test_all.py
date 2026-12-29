@@ -4,7 +4,8 @@ from skywatch import astro, aurora, daily, events, notify, sources
 from skywatch.common import Clock, SourceError, load_config
 
 U = timezone.utc
-CFG = load_config()
+CFG = {**load_config(), "special_only": False}                    # 多数测试针对完整内容
+SPECIAL = {**CFG, "special_only": True}
 SKY, CK = astro.Sky(CFG), Clock(CFG)
 ERR = SourceError("x")
 D = lambda *a: datetime(*a, tzinfo=U)
@@ -130,6 +131,52 @@ def test_solar_eclipse_push_keeps_warning():
     n = D(2027, 7, 31, 8)
     assert "必须戴合格的日食眼镜" in "\n".join(daily.build(ctx(n), {})[2])
     assert "必须戴合格的日食眼镜" in "\n".join(daily.build(ctx(n - timedelta(days=20)), {})[2])   # 远期列表里也要有
+
+
+# --- 只推送特别的天象 ---
+def sctx(now, w=ERR, **k):
+    c = ctx(now, w, **k); c.cfg = SPECIAL
+    return c
+
+
+def test_special_is_default():
+    assert load_config()["special_only"] is True
+
+
+def test_special_ordinary_days_are_silent():
+    n = D(2027, 1, 6, 8)                                         # 晴夜、无流星雨
+    assert events.stars(ctx(n, wx(n)))
+    m, _, b, st = daily.build(sctx(n, wx(n)), {})
+    assert m == "quiet" and not b and "last_report" not in st and st["last_check"]
+    m, _, b, _ = daily.build(sctx(n, wx(n)), {}, force=True)     # 手动测试仍会发送
+    t = "\n".join(b)
+    assert m == "report" and "没有特别的天象" in t and "无月晴夜" not in t and "朝晚霞" not in t
+
+
+def test_special_glow_only_fire():
+    es = events.collect(sctx(NOW, wx(NOW, home_cloud_cover_high=55, home_cloud_cover=55)))
+    assert es and all(e.score >= CFG["glow"]["fire_score"] and e.confidence != "趋势参考" for e in es if e.kind == "霞光")
+    mid = wx(NOW, home_cloud_cover_high=55, cloud_cover_low=25)   # 普通霞光：达到汇报线但不到火烧云
+    assert any(55 <= e.score < 75 for e in events.glows(ctx(NOW, mid)))
+    assert not [e for e in events.collect(sctx(NOW, mid)) if e.kind == "霞光"]
+
+
+def test_special_keeps_showers_and_eclipses():
+    n = D(2027, 1, 1, 8)
+    m, _, b, st = daily.build(sctx(n, wx(n)), {})
+    assert m == "report" and "象限仪座流星雨" in "\n".join(b) and "金星" not in "\n".join(b)
+    n2 = n + timedelta(days=3)
+    assert daily.build(sctx(n2 - timedelta(hours=8), wx(n2)), st)[0] == "quiet"      # 已报且无变化：不重复推
+    n = D(2027, 7, 31, 8)
+    t = "\n".join(daily.build(sctx(n, wx(n)), {})[2])
+    assert "日偏食" in t and "日食眼镜" in t and "南宝瓶座" not in t
+
+
+def test_special_tells_when_forecast_turns_bad():
+    st = daily.build(sctx(NOW, wx(NOW, home_cloud_cover_high=55, home_cloud_cover=55)), {})[3]
+    n = NOW + timedelta(days=1)
+    m, _, b, _ = daily.build(sctx(n, wx(n, cloud_cover_low=100, cloud_cover=100)), st)
+    assert m == "extra" and "转差" in "\n".join(b)
 
 
 def test_fog_needs_models():
