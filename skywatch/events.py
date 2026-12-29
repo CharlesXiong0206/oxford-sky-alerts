@@ -145,56 +145,27 @@ def glow_score(W, typ, t):
     return float(np.median(out)), float(max(out) - min(out)), np.median(parts, axis=0), len(out)
 
 
-def glow_scores(ctx):
-    """未来每次日出日落 → (类型, 时刻, 方位, 自算结果|None, Sunsethue分|None, 综合评分|None)"""
+def glow_forecasts(ctx):
+    """展望期内每次日出/日落的评分，不设门槛 → (类型, 时刻, 方位角, 自算评分明细, Sunsethue 分|None, 综合评分)"""
+    if isinstance(ctx.weather, SourceError):
+        return []
     G, out, hue = ctx.cfg["glow"], [], ctx.hue
     for typ, t, az in ctx.sky.sunrise_sunset(ctx.now, ctx.end):
         s = glow_score(ctx.weather, typ, t)
         if not s:
-            out.append((typ, t, az, None, None, None))
             continue
-        own, h = s[0], None
+        h = None
         if not isinstance(hue, SourceError):
             h = next((e["quality"] for e in hue["events"] if e["type"] == typ and abs(e["time"] - t) < timedelta(minutes=45)), None)
-        out.append((typ, t, az, s, h, own if h is None else G["sunsethue_weight"] * h + (1 - G["sunsethue_weight"]) * own))
+        out.append((typ, t, az, s, h, s[0] if h is None else G["sunsethue_weight"] * h + (1 - G["sunsethue_weight"]) * s[0]))
     return out
 
 
-def glow_summary(ctx):
-    """朝晚霞概况：没有达标时也说明最高分，并区分“评分低”与“缺数据”。"""
-    head = "【朝晚霞概况】\n"
-    if isinstance(ctx.weather, SourceError):
-        return head + "云量未获取到，无法评分。"
-    G, days, ck = ctx.cfg["glow"], ctx.cfg["schedule"]["detail_days"], ctx.clock
-    rows = glow_scores(ctx)
-    ok = [r for r in rows if r[5] is not None]
-    if not ok:
-        return head + "云层数据不足，无法评分。"
-
-    def line(r):
-        typ, t, _, s, _, score = r
-        tags = (["火烧云级别"] if score >= G["fire_score"] else []) + (["模式分歧大"] if s[1] > G["disagree"] else []) + \
-               ([TREND] if ctx.lead(t) > G["firm_days"] else [])
-        return f"{ck.day(t)} {ck.hm(t)} {'朝霞' if typ == 'sunrise' else '晚霞'} {score:.0f}/100" + (f"（{'，'.join(tags)}）" if tags else "")
-
-    hit = [r for r in ok if r[5] >= G["report_score"]]
-    if hit:
-        txt = f"未来{days}天有{len(hit)}次达到{G['report_score']}分门槛：\n" + "\n".join("• " + line(r) for r in hit)
-    else:
-        txt = f"未来{days}天没有达到{G['report_score']}分门槛的朝霞或晚霞。\n最高：{line(max(ok, key=lambda r: r[5]))}"
-    if len(ok) < len(rows):
-        txt += f"\n另有{len(rows) - len(ok)}次因云层数据不足未评分。"
-    return head + txt + "\n（时刻为日出/日落；经验评分，仅供参考）"
-
-
 def glows(ctx):
-    if isinstance(ctx.weather, SourceError):
-        return []
     G, out = ctx.cfg["glow"], []
-    for typ, t, az, s, h, score in glow_scores(ctx):
-        if score is None or score < G["report_score"]:
+    for typ, t, az, (own, spread, (lo, mi, hi, path), n), h, score in glow_forecasts(ctx):
+        if score < G["report_score"]:
             continue
-        own, spread, (lo, mi, hi, path), n = s
         lead = ctx.lead(t)
         if lead > G["firm_days"]:
             conf, why = TREND, "超过3天，朝晚霞无法可靠预报"

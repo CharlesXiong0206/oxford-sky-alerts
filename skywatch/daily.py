@@ -79,6 +79,22 @@ def outlook(ctx):
     return f"【未来{ctx.cfg['schedule']['outlook_days']}天重要天象】\n" + ("\n".join(lines) or "没有特别的天象。") + "\n（时间为本地计算；云量要临近才知道）"
 
 
+def glow_summary(ctx):
+    """朝晚霞逐日评分，未达汇报门槛也列出；云量缺失时返回空串。"""
+    fs, G, ck = events.glow_forecasts(ctx), ctx.cfg["glow"], ctx.clock
+    if not fs:
+        return ""
+    days = {}
+    for typ, t, _, (own, spread, _, _), h, score in fs:
+        unsure = spread > G["disagree"] or (h is not None and abs(h - own) > G["disagree"])
+        days.setdefault(ck.day(t), []).append(f"{'朝霞' if typ == 'sunrise' else '晚霞'} {score:.0f}{'（分歧大）' if unsure else ''}")
+    hit = sum(f[5] >= G["report_score"] for f in fs)
+    src = "自算+Sunsethue" if any(f[4] is not None for f in fs) else "仅自算"
+    return (f"【朝晚霞评分】{f'{hit}次达标' if hit else '均未达标'}（满分100，≥{G['report_score']}详报，≥{G['fire_score']}为火烧云级别）\n"
+            + "\n".join(f"• {d} {'，'.join(v)}" for d, v in days.items())
+            + f"\n（{src}，经验评分；{G['firm_days']}天后仅供趋势参考）")
+
+
 def build(ctx, state, force=False):
     """→ (模式, 标题, 块列表, 新状态)。不做任何网络操作，便于测试。"""
     cfg, ck, now = ctx.cfg, ctx.clock, ctx.now
@@ -122,7 +138,9 @@ def build(ctx, state, force=False):
         blocks.append("预报转差、不必再等：\n" + "\n".join(f"• {ck.day(parse_utc(sent[k]['start']))} {sent[k]['title']}" for k in gone))
     if len(new) > len(top):
         blocks.append(f"另有{len(new) - len(top)}条评分较低，未列出。")
-    blocks.append(events.glow_summary(ctx))
+    g = glow_summary(ctx)
+    if g:
+        blocks.append(g)
     blocks.append(outlook(ctx))
     n = source_notes(ctx)
     if n:
