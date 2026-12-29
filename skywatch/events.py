@@ -46,17 +46,25 @@ def cloud(ctx, a, b):
     return vis, f"{txt}（预报云量约{med:.0f}%，{n}个模式相差{spread:.0f}个百分点）", conf, med
 
 
+def cloud_short(ctx, a, b):
+    """推送用的一句话云量。"""
+    s = None if isinstance(ctx.weather, SourceError) else ctx.weather.stat("cloud_cover", a, b)
+    if not s:
+        return "云量未获取到"
+    return f"云量{s[0]:.0f}%" + ("，模式分歧大" if s[1] > ctx.cfg["cloud"]["spread_mid_conf"] else "")
+
+
 VF = {"能看到": 1.0, "可能": 0.65, "未知": 0.6, "看不到": 0.25}
 
 
-def sky_event(ctx, id, kind, title, a, b, where, base, why, *, note="", src=astro.SRC, rare=None, light=""):
+def sky_event(ctx, id, kind, title, a, b, where, base, why, *, note="", src=astro.SRC, rare=None, light="", tip=""):
     """可精确计算的天象 + 云量判断。"""
     vis, det, conf, _ = cloud(ctx, a, b)
     score = base * VF[vis]
     s = [src] + ([ctx.weather.name] if vis != "未知" else [])
     return Event(id, kind, title, a, b, where, vis, det + (f"；{light}" if light else ""), conf,
                  f"{why}；不确定的是云量", s, score, score >= ctx.cfg["rare_score"] if rare is None else rare and vis != "看不到",
-                 True, note)
+                 True, note, cloud_short(ctx, a, b), tip)
 
 
 # ---------- 精确天象 ----------
@@ -71,7 +79,9 @@ def exact(ctx, a, b):
                       src=f"IMO 流星雨参数 + {astro.SRC}", rare=r >= cfg["meteors"]["rare_rate"],
                       light=f"{moon}；市区光污染会明显减少数量，最好去郊外",
                       note=f"理论极大 {ck.day(s['peak_time'])} {ck.hm(s['peak_time'])}，ZHR≈{s['zhr']}；"
-                           f"牛津近郊粗估每小时最多约{max(1, round(r))}颗")
+                           f"牛津近郊粗估每小时最多约{max(1, round(r))}颗",
+                      tip=f"每小时最多约{max(1, round(r))}颗，极大 {ck.day(s['peak_time'])} {ck.hm(s['peak_time'])}"
+                          + ("，有月光干扰" if s["moon_alt"] > 0 and s["illum"] > .1 else ""))
         out.append(e)
     for x in sky.lunar_eclipses(a, b):
         if not x["visible"]:
@@ -81,24 +91,30 @@ def exact(ctx, a, b):
                              f"{compass(x['az'])}方，牛津可见时段内最高{x['alt']:.0f}°", base, "时刻可精确计算", rare=x["k"] > 0,
                              light="光污染影响不大",
                              note=("半影月食只有轻微变暗，肉眼不易察觉。" if x["k"] == 0 else "") +
-                                  (f"食甚 {ck.day(x['mid'])} {ck.hm(x['mid'])}" + ("（此时月亮在地平线下）" if x["mid_alt"] < 0 else ""))))
+                                  (f"食甚 {ck.day(x['mid'])} {ck.hm(x['mid'])}" + ("（此时月亮在地平线下）" if x["mid_alt"] < 0 else "")),
+                             tip=f"{compass(x['az'])}方，食甚 {ck.hm(x['mid'])}" + ("（月亮在地平线下）" if x["mid_alt"] < 0 else "") +
+                                 ("，变暗轻微、肉眼不易察觉" if x["k"] == 0 else "")))
     for x in sky.solar_eclipses(a, b):
         out.append(sky_event(ctx, f"solar-{x['best']:%Y%m%d}", "日食", "日全食" if x["mag"] >= 1 and x["obsc"] >= 1 else "日偏食",
                              x["start"], x["end"], f"{compass(x['az'])}方，食甚时高{x['alt']:.0f}°", min(99, 60 + 45 * x["obsc"]),
                              "时刻可精确计算", rare=True, light="不受光污染影响",
                              note=f"食甚 {ck.hm(x['best'])}，太阳约{x['obsc']*100:.0f}%面积被遮。⚠️ 全程必须佩戴合格的日食眼镜"
-                                  "（ISO 12312-2）；普通墨镜无效，也不要用未加滤光膜的相机、望远镜直视"))
+                                  "（ISO 12312-2）；普通墨镜无效，也不要用未加滤光膜的相机、望远镜直视",
+                             tip=f"{compass(x['az'])}方，食甚 {ck.hm(x['best'])}，遮挡约{x['obsc']*100:.0f}%\n⚠️ 全程必须戴合格的日食眼镜"
+                                 "（ISO 12312-2）；墨镜无效，也不要用未加滤光膜的相机、望远镜直视"))
     for x in sky.supermoons(a, b):
         out.append(sky_event(ctx, f"supermoon-{x['full']:%Y%m%d}", "月相", "超级月亮", x["rise"], x["rise"] + timedelta(hours=1),
                              f"月出时在{compass(x['az'])}方低空", 55, "时刻可精确计算", light="光污染影响不大",
-                             note=f"满月 {ck.day(x['full'])} {ck.hm(x['full'])}，地月距离约{x['km']/1e4:.1f}万公里；肉眼看大小差别不明显"))
+                             note=f"满月 {ck.day(x['full'])} {ck.hm(x['full'])}，地月距离约{x['km']/1e4:.1f}万公里；肉眼看大小差别不明显",
+                             tip=f"月出在{compass(x['az'])}方低空"))
     for x in sky.conjunctions(a, b):
         moon = x["q"] == "月亮"
         rare = not moon and x["sep"] <= cfg["planets"]["planet_pair_rare_deg"]
         out.append(sky_event(ctx, f"conj-{x['key']}-{ck.local(x['best'] - timedelta(hours=12)):%Y%m%d}", "行星相合", f"{x['p']}与{x['q']}靠近",
                              x["start"], x["end"], f"{compass(x['az'])}方，高约{x['alt']:.0f}°",
                              90 if rare else 45 if moon else 62, "位置可精确计算", rare=rare, light="亮星体，光污染影响不大",
-                             note=f"{ck.hm(x['best'])} 相距约{x['sep']:.1f}°" + ("（月亮直径约0.5°）" if x["sep"] < 3 else "")))
+                             note=f"{ck.hm(x['best'])} 相距约{x['sep']:.1f}°" + ("（月亮直径约0.5°）" if x["sep"] < 3 else ""),
+                             tip=f"{compass(x['az'])}方，{ck.hm(x['best'])} 相距约{x['sep']:.1f}°"))
     for x in sky.planet_highlights(a, b):
         if x["type"] == "opp":
             noon = datetime.combine(ck.local(x["time"]).date(), dtime(12), ck.tz).astimezone(UTC)
@@ -112,11 +128,13 @@ def exact(ctx, a, b):
                 k = int(w[al[w].argmax()])
                 out.append(sky_event(ctx, f"opp-{x['key']}-{x['time'].year}", "行星", f"{x['name']}冲日", g[w[0]], g[w[-1]],
                                      f"午夜前后在{compass(az[k])}方最高（{al[k]:.0f}°）", 50, "时刻可精确计算",
-                                     light="光污染影响不大", note="一年中最亮、整夜可见，前后数周都适合看"))
+                                     light="光污染影响不大", note="一年中最亮、整夜可见，前后数周都适合看",
+                                     tip=f"午夜前后在{compass(az[k])}方最高，前后数周都适合看"))
         elif x["alt"] >= 6:
             out.append(sky_event(ctx, f"elong-{x['key']}-{x['time']:%Y%m%d}", "行星", f"{x['name']}{'东' if x['east'] else '西'}大距",
                                  x["start"], x["end"], f"{compass(x['az'])}方低空，最高{x['alt']:.0f}°", 40, "时刻可精确计算",
-                                 light="需要地平线开阔", note=f"{'傍晚' if x['east'] else '黎明'}可见，与太阳相距{x['deg']:.0f}°，前后几天都行"))
+                                 light="需要地平线开阔", note=f"{'傍晚' if x['east'] else '黎明'}可见，与太阳相距{x['deg']:.0f}°，前后几天都行",
+                                 tip=f"{compass(x['az'])}方低空，前后几天都行"))
     return [e for e in out if e.end > a and e.start < b]
 
 
@@ -161,30 +179,21 @@ def glow_scores(ctx):
 
 
 def glow_summary(ctx):
-    """朝晚霞概况：没有达标时也说明最高分，并区分“评分低”与“缺数据”。"""
-    head = "【朝晚霞概况】\n"
+    """一行朝晚霞概况。达标的已在正文列出，这里只补充“没有达标”和“缺数据”。"""
+    head = "🌅 朝晚霞："
     if isinstance(ctx.weather, SourceError):
-        return head + "云量未获取到，无法评分。"
+        return head + "云量未获取到，无法评分"
     G, days, ck = ctx.cfg["glow"], ctx.cfg["schedule"]["detail_days"], ctx.clock
     rows = glow_scores(ctx)
     ok = [r for r in rows if r[5] is not None]
     if not ok:
-        return head + "云层数据不足，无法评分。"
-
-    def line(r):
-        typ, t, _, s, _, score = r
-        tags = (["火烧云级别"] if score >= G["fire_score"] else []) + (["模式分歧大"] if s[1] > G["disagree"] else []) + \
-               ([TREND] if ctx.lead(t) > G["firm_days"] else [])
-        return f"{ck.day(t)} {ck.hm(t)} {'朝霞' if typ == 'sunrise' else '晚霞'} {score:.0f}/100" + (f"（{'，'.join(tags)}）" if tags else "")
-
-    hit = [r for r in ok if r[5] >= G["report_score"]]
-    if hit:
-        txt = f"未来{days}天有{len(hit)}次达到{G['report_score']}分门槛：\n" + "\n".join("• " + line(r) for r in hit)
-    else:
-        txt = f"未来{days}天没有达到{G['report_score']}分门槛的朝霞或晚霞。\n最高：{line(max(ok, key=lambda r: r[5]))}"
-    if len(ok) < len(rows):
-        txt += f"\n另有{len(rows) - len(ok)}次因云层数据不足未评分。"
-    return head + txt + "\n（时刻为日出/日落；经验评分，仅供参考）"
+        return head + "云层数据不足，无法评分"
+    miss = f"{len(rows) - len(ok)}次缺数据未评分" if len(ok) < len(rows) else ""
+    typ, t, _, s, _, score = max(ok, key=lambda r: r[5])
+    if score >= G["report_score"]:
+        return head + miss if miss else ""
+    return head + f"{days}天内无达标，最高 {ck.day(t)}{'朝霞' if typ == 'sunrise' else '晚霞'} {score:.0f}/100" + \
+        ("（模式分歧大）" if s[1] > G["disagree"] else "") + (f"；{miss}" if miss else "")
 
 
 def glows(ctx):
@@ -217,7 +226,8 @@ def glows(ctx):
                          f"中云{mi:.0f}%、高云{hi:.0f}%，低云{lo:.0f}%，太阳方向遮挡{path:.0f}%；不受月光和光污染影响",
                          conf, why, [ctx.weather.name] + (["Sunsethue"] if h is not None else []), score,
                          fire and conf != TREND,
-                         note=f"{'日出' if typ == 'sunrise' else '日落'} {ctx.clock.hm(t)}；综合评分 {score:.0f}/100"))
+                         note=f"{'日出' if typ == 'sunrise' else '日落'} {ctx.clock.hm(t)}；综合评分 {score:.0f}/100",
+                         short=f"评分{score:.0f}" + ("，模式分歧大" if spread > G["disagree"] else ""), tip=f"{compass(az)}方"))
     return out
 
 
@@ -257,10 +267,11 @@ def stars(ctx):
             continue
         s, e = g[best[0]], g[best[1] - 1] + timedelta(minutes=20)
         vis, det, conf, med = cloud(ctx, s, e)
-        out.append(Event(f"stars-{day:%Y%m%d}", "观星夜", "无月晴夜，适合观星", s, e, "全天；避开市中心方向的光", vis,
+        out.append(Event(f"stars-{day:%Y%m%d}", "观星夜", "无月晴夜", s, e, "全天；避开市中心方向的光", vis,
                          det + "；无月光干扰；郊外暗处才看得到银河" + ("" if astro_dark else "；夏季无完全天文黑夜，天空略亮"),
                          conf, f"月相精确，云量提前{max(0, ctx.lead(s)):.0f}天预报", [ctx.weather.name, astro.SRC],
-                         min(72, 45 + 3 * hrs + (S["max_cloud"] - (med or 0)) / 3), hrs >= S["rare_hours"], note=f"连续约{hrs:.0f}小时"))
+                         min(72, 45 + 3 * hrs + (S["max_cloud"] - (med or 0)) / 3), hrs >= S["rare_hours"], note=f"连续约{hrs:.0f}小时",
+                         short=cloud_short(ctx, s, e)))
     return out
 
 
@@ -290,7 +301,8 @@ def aurora_forecast(ctx):
                          "看不到" if vis == "看不到" else "可能", det + "；光污染影响很大，相机比肉眼容易拍到",
                          TREND if far else "低", "极光超过1天只能看趋势" if far else "Kp 是全球指数，不能保证牛津可见；以实时提醒为准",
                          ["NOAA SWPC Kp 预报"] + ([ctx.weather.name] if vis != "未知" else []),
-                         (85 if strong else 60) * (0.5 if vis == "看不到" else 1), strong and vis != "看不到"))
+                         (85 if strong else 60) * (0.5 if vis == "看不到" else 1), strong and vis != "看不到",
+                         short=cloud_short(ctx, s, e), tip="北方低空，相机比肉眼易拍到"))
     return out
 
 
@@ -322,7 +334,8 @@ def fogs(ctx):
             out.append(Event(f"{'rime' if nm[1] == '凇' else 'fog'}-{day:%Y%m%d}", "雾景", nm, s, e, "泰晤士河、Port Meadow 等低洼水边；想俯瞰雾面可到周边高处",
                              "可能", (f"气温约{np.nanmedian(t):.0f}°C；" if np.isfinite(t).any() else "") + "雾的位置和时间很局地",
                              "中" if m >= 3 and ctx.lead(s) <= 1 else "低", f"{m}个模式同时预报有雾；雾凇、云海本身没有专门预报" , [W.name], base, False,
-                             note="雾中驾车、骑行请注意安全"))
+                             note="雾中驾车、骑行请注意安全",
+                             short=f"{m}个模式支持", tip="低洼水边；驾车、骑行注意安全"))
             break
     return out
 
@@ -347,7 +360,8 @@ def comet_events(ctx):
             out.append(sky_event(ctx, f"comet-{c['des'].replace(' ', '')}", "彗星", f"彗星 {c['name']}", w[0][0], w[-1][0],
                                  f"{compass(k[1])}方，最高{k[2]:.0f}°", 88 if naked else 58, "位置可计算，亮度变化难预测",
                                  src="COBS 亮度估计 + JPL Horizons", rare=naked,
-                                 light="月光和光污染会明显影响", note=f"COBS 估计当前约{c['mag']:.1f}等，{'暗处肉眼可能看到' if naked else '需要双筒望远镜'}"))
+                                 light="月光和光污染会明显影响", note=f"COBS 估计当前约{c['mag']:.1f}等，{'暗处肉眼可能看到' if naked else '需要双筒望远镜'}",
+                                 tip=f"{compass(k[1])}方，约{c['mag']:.1f}等，{'暗处肉眼可能看到' if naked else '需双筒望远镜'}"))
             break
     return out
 

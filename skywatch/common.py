@@ -69,6 +69,8 @@ class Event:
     rare: bool = False
     exact: bool = False     # 时间可精确计算
     note: str = ""
+    short: str = ""         # 推送用：云量或评分
+    tip: str = ""           # 推送用：方位与要点
     extra: dict = field(default_factory=dict)
 
 

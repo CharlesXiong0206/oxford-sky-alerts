@@ -13,24 +13,44 @@ def attempt(f, *a, **k):
         return e
 
 
-def block(e, ck, now_s, changed=""):
-    mark = {"能看到": "✅", "可能": "🟡", "看不到": "❌", "未知": "❔"}[e.visible]
-    lines = [f"{mark} {e.title}{changed}", f"时间：{ck.span(e.start, e.end)}", f"方位：{e.where}",
-             f"能否看到：{e.detail}", f"把握：{e.confidence}。{e.why}"]
-    if e.note:
-        lines.append(f"说明：{e.note}")
-    lines.append(f"来源：{'、'.join(e.sources)}（{now_s}获取）")
-    return "\n".join(lines)
+MARK = {"能看到": "✅", "可能": "🟡", "看不到": "❌", "未知": "❔"}
+
+
+def conf_text(e):
+    return e.confidence if e.confidence == events.TREND else f"把握{e.confidence}"
+
+
+def block(e, ck, changed=""):
+    info = "｜".join(x for x in (e.short, conf_text(e), e.tip) if x)
+    return f"{MARK[e.visible]} {e.title}{changed}\n{ck.span(e.start, e.end)}\n{info}"
+
+
+def details(pairs, ck):
+    """逐条列出；多个观星夜合并成一组，按日期排列。"""
+    st = sorted((x for x in pairs if x[0].kind == "观星夜"), key=lambda x: x[0].start)
+    out, done = [], False
+    for e, c in pairs:
+        if e.kind != "观星夜" or len(st) == 1:
+            out.append(block(e, ck, c))
+        elif not done:
+            done = True
+            out.append("🌌 无月晴夜\n" + "\n".join(f"{MARK[x.visible]} {ck.span(x.start, x.end)}{d}｜{x.short}｜{conf_text(x)}" for x, d in st))
+    return out
+
+
+def footer(ctx):
+    w = "" if isinstance(ctx.weather, SourceError) else "｜Open-Meteo" + ("备用源" if "开放数据" in ctx.weather.name else "")
+    return f"数据更新 {ctx.clock.hm(ctx.now)}{w}"
 
 
 def changed(e, old, D):
     """与上次推送相比是否明显变化；返回说明或空串。"""
     if old["visible"] != e.visible and "未知" not in (old["visible"], e.visible) and {old["visible"], e.visible} & {"看不到"}:
-        return f"：预报变化，由“{old['visible']}”变为“{e.visible}”"
+        return f"（{old['visible']}→{e.visible}）"
     if abs(old["score"] - e.score) >= D["score_change"]:
-        return f"：预报变化，评分{old['score']:.0f}→{e.score:.0f}"
+        return f"（预报{'转好' if e.score > old['score'] else '转差'}）"
     if not e.exact and abs((parse_utc(old["start"]) - e.start).total_seconds()) >= 60 * D["time_shift_minutes"]:
-        return "：预报时段有变"
+        return "（时段有变）"
     return ""
 
 
@@ -71,12 +91,13 @@ def source_notes(ctx):
     return out
 
 
-def outlook(ctx):
+def outlook(ctx, shown=()):
+    """详细预报期之后的天象；上文列过的不再重复。"""
     a, b = ctx.now, ctx.now + timedelta(days=ctx.cfg["schedule"]["outlook_days"])
     ck = ctx.clock
-    evs = sorted(events.exact(ctx, a, b), key=lambda e: e.start)
-    lines = [f"• {ck.span(e.start, e.end)} {e.title}" + (f"（{e.note}）" if e.kind in ("日食", "月食", "流星雨") else "") for e in evs]
-    return f"【未来{ctx.cfg['schedule']['outlook_days']}天重要天象】\n" + ("\n".join(lines) or "没有特别的天象。") + "\n（时间为本地计算；云量要临近才知道）"
+    evs = sorted((e for e in events.exact(ctx, a, b) if e.id not in shown), key=lambda e: e.start)
+    lines = [f"• {ck.span(e.start, e.end)} {e.title}" + (f"（{e.tip}）" if e.kind in ("日食", "月食", "流星雨") else "") for e in evs]
+    return f"📅 {ctx.cfg['schedule']['outlook_days']}天内还有\n" + "\n".join(lines) if lines else ""
 
 
 def build(ctx, state, force=False):
@@ -87,7 +108,7 @@ def build(ctx, state, force=False):
     sent, today = st["sent"], ck.local(now).date()
     last = datetime.fromisoformat(state["last_report"]).date() if state.get("last_report") else None
     due = force or last is None or (today - last).days >= cfg["schedule"]["report_every_days"]
-    evs, stamp = events.collect(ctx), f"{ck.day(now)}{ck.hm(now)}"
+    evs = [e for e in events.collect(ctx) if e.end > now]
     new, same = [], []
     for e in evs:
         c = changed(e, sent[e.id], cfg["dedupe"]) if e.id in sent and not sent[e.id].get("gone") else ""
@@ -98,7 +119,9 @@ def build(ctx, state, force=False):
     if not due:
         pick = [(e, c) for e, c in new if (e.rare and e.visible != "看不到") or (c and sent[e.id].get("rare"))]
         lost = [k for k in gone if sent[k].get("rare")]
-        blocks = [block(e, ck, stamp, c) for e, c in pick] + [f"↘️ {sent[k]['title']}（{ck.day(parse_utc(sent[k]['start']))}）：预报转差，不必专门等。" for k in lost]
+        blocks = details(pick, ck) + [f"↘️ {ck.day(parse_utc(sent[k]['start']))} {sent[k]['title']}：预报转差，不必等" for k in lost]
+        if blocks:
+            blocks.append(footer(ctx))
         for e, _ in pick:
             remember(sent, e, now); sent[e.id]["rare"] = True
         for k in lost:
@@ -109,24 +132,24 @@ def build(ctx, state, force=False):
     good = [x for x in evs if x.visible != "看不到"]
     blocks = []
     if not good:
-        blocks.append(f"未来{cfg['schedule']['detail_days']}天没有值得专门看的天象。" if not isinstance(ctx.weather, SourceError)
-                      else "云量未获取到，无法判断朝晚霞和晴夜；可计算的天象见下。")
+        blocks.append(f"未来{cfg['schedule']['detail_days']}天没有值得专门看的天象" if not isinstance(ctx.weather, SourceError)
+                      else "云量未获取到，无法判断朝晚霞和晴夜")
     # 看不到的精确天象压缩成一行
     hid = [(e, c) for e, c in top if e.visible == "看不到"]
-    blocks += [block(e, ck, stamp, c) for e, c in top if e.visible != "看不到"]
+    blocks += details([(e, c) for e, c in top if e.visible != "看不到"], ck)
     if hid:
-        blocks.append("云太多、大概率看不到：\n" + "\n".join(f"• {ck.span(e.start, e.end)} {e.title}{c}（{e.detail}）" for e, c in hid))
+        blocks.append("❌ 云太多，大概率看不到\n" + "\n".join(f"• {ck.span(e.start, e.end)} {e.title}{c}（{e.short}）" for e, c in hid))
     if same:
-        blocks.append("此前已报、无明显变化：\n" + "\n".join(f"• {ck.span(e.start, e.end)} {e.title}（{e.visible}，把握{e.confidence}）" for e, _ in same))
+        blocks.append("此前已报，无明显变化\n" + "\n".join(f"• {ck.span(e.start, e.end)} {e.title}（{e.visible}，{conf_text(e)}）" for e, _ in same))
     if gone:
-        blocks.append("预报转差、不必再等：\n" + "\n".join(f"• {ck.day(parse_utc(sent[k]['start']))} {sent[k]['title']}" for k in gone))
+        blocks.append("↘️ 预报转差，不必再等\n" + "\n".join(f"• {ck.day(parse_utc(sent[k]['start']))} {sent[k]['title']}" for k in gone))
     if len(new) > len(top):
-        blocks.append(f"另有{len(new) - len(top)}条评分较低，未列出。")
-    blocks.append(events.glow_summary(ctx))
-    blocks.append(outlook(ctx))
-    n = source_notes(ctx)
+        blocks.append(f"另有{len(new) - len(top)}条评分较低，未列出")
+    blocks += [x for x in (events.glow_summary(ctx), outlook(ctx, {e.id for e in evs})) if x]
+    n = [x for x in source_notes(ctx) if not (x.startswith("Sunsethue") and not os.getenv("SUNSETHUE_API_KEY"))]  # 可选源没配置不算缺失
     if n:
-        blocks.append("【数据缺失】\n" + "\n".join(n))
+        blocks.append("⚠️ 数据缺失\n" + "\n".join(n))
+    blocks.append(footer(ctx))
     for e, _ in top:
         remember(sent, e, now)
         if e.rare: sent[e.id]["rare"] = True
