@@ -1,0 +1,81 @@
+# ===== 所有可调阈值都在这里。改完提交即生效 =====
+location: {name: 牛津, lat: 51.752, lon: -1.258, elev_m: 70, timezone: Europe/London}
+
+schedule:
+  report_every_days: 3        # 定期汇报间隔（天）
+  report_hour_local: 8        # 汇报时刻（当地时间，自动处理夏令时）
+  detail_days: 5              # 详细预报覆盖天数（3-5）
+  outlook_days: 30            # “未来重要天象”覆盖天数
+  max_items: 8                # 每次汇报最多详列几条
+
+dedupe:                       # 已推送过的事件，满足任一条件才再次推送
+  score_change: 25            # 评分变化（0-100）
+  time_shift_minutes: 60      # 最佳时段移动
+  keep_days: 60               # 去重记录保留天数
+
+rare_score: 75                # 静默检查日：评分 >= 此值才加报
+
+cloud:                        # 总云量（%）
+  clear_max: 30               # <= 视为“大概率能看到”
+  blocked_min: 70             # >= 视为“大概率看不到”
+  spread_high_conf: 25        # 各气象模式云量极差 <= 此值，把握才可为高
+  spread_mid_conf: 45
+
+glow:                         # 朝霞/晚霞/火烧云（0-100）
+  report_score: 55            # 进入汇报
+  fire_score: 75              # 称为“火烧云级别”
+  sunsethue_weight: 0.6       # 有密钥时 Sunsethue 的权重，其余为自算评分
+  disagree: 35                # 两者相差超过此值，把握降为低
+  firm_days: 3                # 超过此天数只写“趋势参考”
+
+aurora:
+  kp_mention: 6               # Kp 预报 >= 此值写入汇报
+  kp_rare: 7                  # Kp 预报 >= 此值可在静默日加报
+  red_always: true            # AuroraWatch 红色且天黑：立即提醒
+  amber_min_kp: 6             # AuroraWatch 琥珀色时，还需 NOAA 实时估计 Kp >= 此值
+  amber_max_cloud: 60         # ……且云量 <= 此值
+  fallback_kp: 7              # AuroraWatch 不可用时，仅凭 NOAA 实时 Kp 提醒的门槛
+  dark_sun_alt: -8            # 太阳低于此高度角才算天黑
+  stale_minutes: 30           # 数据早于此时长视为过期
+  repeat_hours: 6             # 同一夜同等级的最短重复间隔
+  fail_notify_after: 6        # 连续失败多少次后通知
+
+stars:
+  max_cloud: 25
+  max_moon_illum: 0.2         # 月亮在地平线上时允许的最大照亮比例
+  min_hours: 2
+  rare_hours: 99              # 连续晴夜小时数 >= 此值才在静默日加报（99=从不）
+
+meteors:
+  min_zhr: 10
+  limiting_mag: 5.0           # 牛津近郊的裸眼极限星等（市区约4，乡村约6）
+  rare_rate: 25               # 估计每小时可见数 >= 此值视为难得
+
+planets:
+  planet_pair_deg: 2.0
+  planet_pair_rare_deg: 0.6
+  moon_planet_deg: 3.0
+  min_alt: 8                  # 两者最低高度角
+supermoon_km: 361000          # 满月时地心距离小于此值称“超级月亮”（非官方定义）
+
+comets: {max_mag: 6.5, rare_mag: 4.0, min_alt: 12}
+
+fog:
+  max_days: 2                 # 雾类只报这么多天内
+  visibility_m: 1000
+  rime_temp_c: -1.0
+  min_models: 2               # 至少几个气象模式同时支持
+
+# 峰值太阳黄经（J2000）等参数源自 IMO 工作列表（经 Stellarium MeteorShowers.json 转录）；
+# 具体日期由程序按太阳黄经逐年计算。b 为活动衰减系数，r 为星群指数。
+showers:
+  - {id: QUA, name: 象限仪座流星雨, zhr: 80,  peak: 283.15, ra: 230, dec: 49,  b: 1.8,  r: 2.1}
+  - {id: LYR, name: 四月天琴座流星雨, zhr: 18, peak: 32.32, ra: 271, dec: 34,  b: 0.22, r: 2.1}
+  - {id: ETA, name: 宝瓶座η流星雨, zhr: 50,  peak: 45.5,  ra: 338, dec: -1,  b: 0.08, r: 2.4}
+  - {id: SDA, name: 南宝瓶座δ流星雨, zhr: 25, peak: 128.0, ra: 340, dec: -16, b: 0.091, r: 2.5}
+  - {id: PER, name: 英仙座流星雨, zhr: 100, peak: 140.0, ra: 48,  dec: 58,  b: 0.2,  r: 2.2}
+  - {id: AUR, name: 御夫座流星雨, zhr: 10,  peak: 158.6, ra: 91,  dec: 39,  b: 0.19, r: 2.5}
+  - {id: ORI, name: 猎户座流星雨, zhr: 20,  peak: 208.0, ra: 95,  dec: 16,  b: 0.12, r: 2.5}
+  - {id: LEO, name: 狮子座流星雨, zhr: 10,  peak: 235.27, ra: 152, dec: 22,  b: 0.39, r: 2.5}
+  - {id: GEM, name: 双子座流星雨, zhr: 150, peak: 262.2, ra: 112, dec: 33,  b: 0.39, r: 2.6}
+  - {id: URS, name: 小熊座流星雨, zhr: 10,  peak: 270.7, ra: 217, dec: 76,  b: 0.61, r: 3.0}
