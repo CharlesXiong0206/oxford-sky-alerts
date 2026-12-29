@@ -122,6 +122,7 @@ def build(ctx, state, force=False):
         blocks.append("预报转差、不必再等：\n" + "\n".join(f"• {ck.day(parse_utc(sent[k]['start']))} {sent[k]['title']}" for k in gone))
     if len(new) > len(top):
         blocks.append(f"另有{len(new) - len(top)}条评分较低，未列出。")
+    blocks.append(events.glow_summary(ctx))
     blocks.append(outlook(ctx))
     n = source_notes(ctx)
     if n:
