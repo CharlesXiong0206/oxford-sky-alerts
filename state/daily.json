@@ -1,0 +1,22 @@
+{
+ "bad": [],
+ "last_check": "2026-12-30",
+ "last_report": "2026-12-30",
+ "last_run": {
+  "at": "2026-12-30T15:30:03+00:00",
+  "mode": "report",
+  "trigger": "schedule",
+  "url": "https://github.com/CharlesXiong0206/oxford-sky-alerts/actions/runs/52781148124"
+ },
+ "sent": {
+  "meteor-QUA-2027": {
+   "at": "2026-12-30T15:30:03+00:00",
+   "conf": "低",
+   "end": "2027-01-04T06:34:12.572627+00:00",
+   "score": 40.7,
+   "start": "2027-01-04T02:19:12.572627+00:00",
+   "title": "象限仪座流星雨",
+   "visible": "可能"
+  }
+ }
+}
