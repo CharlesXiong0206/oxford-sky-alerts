@@ -14,7 +14,7 @@ D = lambda *a: datetime(*a, tzinfo=U)
 def wx(now, **kw):
     """合成天气（只用于测试）"""
     base = dict(cloud_cover=10, cloud_cover_low=0, cloud_cover_mid=0, cloud_cover_high=0, temperature_2m=5,
-                relative_humidity_2m=70, visibility=20000, weather_code=0, wind_speed_10m=3)
+                relative_humidity_2m=70, visibility=20000, weather_code=0, wind_speed_10m=3, snowfall=0)
     pts = events.glow_points(CFG, SKY, now)
     h0 = now.replace(hour=0, minute=0)
     raw = []
@@ -177,6 +177,51 @@ def test_special_tells_when_forecast_turns_bad():
     n = NOW + timedelta(days=1)
     m, _, b, _ = daily.build(sctx(n, wx(n, cloud_cover_low=100, cloud_cover=100)), st)
     assert m == "extra" and "转差" in "\n".join(b)
+
+
+# --- 下雪 ---
+def snow_wx(now, hours, cms, temp=0):
+    """hours：从 now 起第几个小时有雪；cms：三个模式各自的每小时新雪"""
+    w = wx(now, temperature_2m=temp)
+    k0 = w.times.index(now)
+    for m, c in enumerate(cms):
+        for h in hours: w.data["home"]["snowfall"][m, k0 + h] = c
+    return w
+
+
+def test_snow_needs_two_models():
+    assert not events.snows(ctx(NOW, wx(NOW)))
+    assert not events.snows(ctx(NOW, snow_wx(NOW, range(24, 28), (2, 0, 0))))     # 单一模式不报
+    e, = events.snows(ctx(NOW, snow_wx(NOW, range(24, 28), (1, 1, 0))))
+    assert e.visible == "可能" and e.confidence == "低" and "2/3" in e.short
+    e, = events.snows(ctx(NOW, snow_wx(NOW, range(24, 28), (.5, 1, 1.5))))
+    assert e.start == NOW + timedelta(hours=23) and e.end == NOW + timedelta(hours=27)
+    assert e.visible == "能看到" and "约2–6厘米" in e.short
+    assert not events.snows(ctx(NOW, snow_wx(NOW, range(90, 94), (1, 1, 1))))      # 超过3天不报
+
+
+def test_snow_timing_offset_and_missing_model():
+    w = wx(NOW); k = w.times.index(NOW); a = w.data["home"]["snowfall"]
+    a[0, k + 20] = 1; a[1, k + 22] = 1                            # 两个模式时段略有先后，仍算同一场
+    assert len(events.snows(ctx(NOW, w))) == 1
+    w.data["home"]["snowfall"][:] = float("nan")
+    c = ctx(NOW, w)
+    assert not events.snows(c) and any("降雪" in x for x in daily.source_notes(c))
+
+
+def test_snow_pushed_on_silent_day_and_not_repeated():
+    st = {"last_report": NOW.date().isoformat()}
+    n = NOW + timedelta(days=1)
+    m, title, b, st2 = daily.build(sctx(n, snow_wx(n, range(24, 28), (1, 1, 1))), st)
+    assert m == "extra" and "下雪" in title and "下雪" in b[0]
+    n2 = n + timedelta(hours=12)
+    assert daily.build(sctx(n2, snow_wx(n2, range(13, 17), (1, 1, 1))), st2)[0] == "quiet"        # 只差1小时：不重复
+    m, _, b, _ = daily.build(sctx(n2, snow_wx(n2, range(12, 16), (3, 3, 3))), st2)
+    assert m == "extra" and "雪量预报增加" in b[0]
+    m, _, b, _ = daily.build(sctx(n2, wx(n2)), st2)
+    assert m == "extra" and "转差" in b[0]
+    w = wx(n2); w.data["home"]["snowfall"][:] = float("nan")
+    assert daily.build(sctx(n2, w), st2)[0] == "quiet"            # 缺数据不能说成“转差”
 
 
 def test_fog_needs_models():
