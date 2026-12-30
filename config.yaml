@@ -13,7 +13,7 @@ dedupe:                       # 已推送过的事件，满足任一条件才再
   time_shift_minutes: 60      # 最佳时段移动
   keep_days: 60               # 去重记录保留天数
 
-special_only: true # 只推送特别的天象：火烧云级别霞光、流星雨、日月食、极光、彗星、超级月亮、雾凇、行星极近相合；没有就不推送。改为 false 恢复全部
+special_only: true # 只推送特别的天象：火烧云级别霞光、流星雨、日月食、极光、彗星、超级月亮、下雪、雾凇、行星极近相合；没有就不推送。改为 false 恢复全部
 special_min_meteors: 10 # 流星雨：估计每小时可见数 >= 此值才算特别
 
 rare_score: 75                # 静默检查日：评分 >= 此值才加报
@@ -62,6 +62,11 @@ planets:
 supermoon_km: 361000          # 满月时地心距离小于此值称“超级月亮”（非官方定义）
 
 comets: {max_mag: 6.5, rare_mag: 4.0, min_alt: 12}
+
+snow:
+  max_days: 3 # 只报这么多天内的雪
+  min_cm: 0.3 # 某模式约5小时内新雪 >= 此值（厘米）才算它支持下雪
+  min_models: 2 # 至少几个气象模式同时支持
 
 fog:
   max_days: 2                 # 雾类只报这么多天内
