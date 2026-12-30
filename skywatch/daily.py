@@ -47,9 +47,13 @@ def changed(e, old, D):
     """与上次推送相比是否明显变化；返回说明或空串。"""
     if old["visible"] != e.visible and "未知" not in (old["visible"], e.visible) and {old["visible"], e.visible} & {"看不到"}:
         return f"（{old['visible']}→{e.visible}）"
-    if abs(old["score"] - e.score) >= D["score_change"]:
+    if e.kind == "降雪":                              # 雪量差1.5厘米以上且成倍变化才算
+        a, b = old.get("cm", e.extra["cm"]), e.extra["cm"]
+        if abs(a - b) >= 1.5 and max(a, b) >= 2 * min(a, b):
+            return f"（雪量预报{'增加' if b > a else '减少'}）"
+    elif abs(old["score"] - e.score) >= D["score_change"]:
         return f"（预报{'转好' if e.score > old['score'] else '转差'}）"
-    if not e.exact and abs((parse_utc(old["start"]) - e.start).total_seconds()) >= 60 * D["time_shift_minutes"]:
+    if not e.exact and abs((parse_utc(old["start"]) - e.start).total_seconds()) >= 60 * e.extra.get("shift_min", D["time_shift_minutes"]):
         return "（时段有变）"
     return ""
 
@@ -57,12 +61,15 @@ def changed(e, old, D):
 def remember(sent, e, now):
     sent[e.id] = dict(visible=e.visible, score=round(e.score, 1), start=e.start.isoformat(), title=e.title,
                       conf=e.confidence, end=e.end.isoformat(), at=now.isoformat())
+    if "cm" in e.extra:
+        sent[e.id]["cm"] = e.extra["cm"]
 
 
 def vanished(sent, evs, ctx):
     """此前报过、尚未发生、现在已达不到标准的预报类事件。"""
     ids = {e.id for e in evs}
-    src_ok = {"sunrise": ctx.weather, "sunset": ctx.weather, "stars": ctx.weather, "rime": ctx.weather, "fog": ctx.weather, "aurora": ctx.kp}
+    src_ok = {"sunrise": ctx.weather, "sunset": ctx.weather, "stars": ctx.weather, "rime": ctx.weather, "fog": ctx.weather, "aurora": ctx.kp,
+              "snow": ctx.weather if events.has_snow_data(ctx.weather) else None}   # 没有降雪数据时不能说“转差”
     out = []
     for k, v in sent.items():
         src = src_ok.get(k.split("-")[0])
@@ -86,6 +93,8 @@ def gather(cfg, now):
 def source_notes(ctx):
     out = [f"{n}：未获取到（{v}）" for n, v in
            (("云量/雾", ctx.weather), ("Kp 预报", ctx.kp), ("Sunsethue", ctx.hue), ("彗星亮度", ctx.comets)) if isinstance(v, SourceError)]
+    if not isinstance(ctx.weather, SourceError) and not events.has_snow_data(ctx.weather):
+        out.append("降雪：未获取到（备用天气源不提供）")
     if not isinstance(ctx.comets, SourceError):
         out += [f"彗星 {c['name']} 星历：未获取到（{c['err']}）" for c in ctx.comets if c.get("err")]
     return out

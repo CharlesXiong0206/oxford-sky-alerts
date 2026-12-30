@@ -10,7 +10,7 @@ from .common import UA, UTC, SourceError, get_json, http_get, parse_utc
 
 MODELS = ["ukmo_seamless", "ecmwf_ifs025", "icon_seamless"]
 VARS = ["cloud_cover", "cloud_cover_low", "cloud_cover_mid", "cloud_cover_high",
-        "temperature_2m", "relative_humidity_2m", "visibility", "weather_code", "wind_speed_10m"]
+        "temperature_2m", "relative_humidity_2m", "visibility", "weather_code", "wind_speed_10m", "snowfall"]
 
 
 def offset(lat, lon, az, km):

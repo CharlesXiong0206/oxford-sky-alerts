@@ -341,6 +341,43 @@ def fogs(ctx):
     return out
 
 
+# ---------- 下雪 ----------
+def has_snow_data(W):
+    return not isinstance(W, SourceError) and bool(np.isfinite(W.data["home"]["snowfall"]).any())
+
+
+def snows(ctx):
+    """至少 min_models 个模式在相近时段（前后2小时）都报有雪才提醒。"""
+    if not has_snow_data(ctx.weather):
+        return []
+    S, W, out = ctx.cfg["snow"], ctx.weather, []
+    i = W.idx(ctx.now + timedelta(minutes=31), ctx.now + timedelta(days=S["max_days"]))
+    x = W.series("snowfall", i)
+    x = np.nan_to_num(x[np.isfinite(x).any(axis=1)])
+    if len(i) < 5 or len(x) < S["min_models"]:
+        return []
+    near = np.array([np.convolve(r, np.ones(5), "same") for r in x])
+    k = np.where((near >= S["min_cm"]).sum(axis=0) >= S["min_models"])[0]
+    for g in np.split(k, np.where(np.diff(k) > 3)[0] + 1) if len(k) else []:
+        y = x[:, g[0]:g[-1] + 1]
+        cm = y.sum(axis=1)
+        w = np.where(np.median(y, axis=0) >= .05)[0]
+        w = w if len(w) else np.where(y.max(axis=0) >= .05)[0]
+        s = max(ctx.now, W.times[i[g[0] + w[0]]] - timedelta(hours=1))   # 数值是前一小时的累计
+        e = W.times[i[g[0] + w[-1]]]
+        n, lead = int((cm >= S["min_cm"]).sum()), ctx.lead(s)
+        lo, hi = round(float(cm.min())), round(float(cm.max()))
+        amt = "不足1厘米" if hi < 1 else f"约{hi}厘米" if lo == hi else f"约{lo}–{hi}厘米"
+        t = W.stat("temperature_2m", s, e)
+        sure = n == len(x) and n >= 3
+        out.append(Event(f"snow-{ctx.clock.local(s):%Y%m%d}", "降雪", "下雪", s, e, "", "能看到" if sure and lead <= 1.5 else "可能",
+                         f"{n}/{len(x)}个模式预报有雪，新雪{amt}", "中" if sure and lead <= 2 else "低", "雨雪界线对气温很敏感",
+                         [W.name], min(95, 60 + 7 * float(np.median(cm))), True, extra={"shift_min": 180, "cm": round(float(np.median(cm)), 1)},
+                         short=f"新雪{amt}，{n}/{len(x)}个模式支持",
+                         tip=(f"气温约{t[0]:.0f}°C" + ("，可能夹雨、不易积雪" if t[0] >= .5 else "")) if t else ""))
+    return out
+
+
 # ---------- 彗星 ----------
 def comet_events(ctx):
     if isinstance(ctx.comets, SourceError):
@@ -380,5 +417,5 @@ def keep(evs, cfg):
 
 
 def collect(ctx):
-    ev = exact(ctx, ctx.now, ctx.end) + glows(ctx) + stars(ctx) + aurora_forecast(ctx) + fogs(ctx) + comet_events(ctx)
+    ev = exact(ctx, ctx.now, ctx.end) + glows(ctx) + stars(ctx) + aurora_forecast(ctx) + fogs(ctx) + snows(ctx) + comet_events(ctx)
     return sorted(keep(ev, ctx.cfg), key=lambda e: (-e.score, e.start))
