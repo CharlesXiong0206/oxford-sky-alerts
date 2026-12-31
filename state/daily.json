@@ -1,12 +1,12 @@
 {
  "bad": [],
- "last_check": "2026-12-30",
+ "last_check": "2026-12-31",
  "last_report": "2026-12-30",
  "last_run": {
-  "at": "2026-12-30T15:30:03+00:00",
-  "mode": "report",
+  "at": "2026-12-31T15:40:14+00:00",
+  "mode": "extra",
   "trigger": "schedule",
-  "url": "https://github.com/CharlesXiong0206/oxford-sky-alerts/actions/runs/52781148124"
+  "url": "https://github.com/CharlesXiong0206/oxford-sky-alerts/actions/runs/52992385091"
  },
  "sent": {
   "meteor-QUA-2027": {
@@ -17,6 +17,17 @@
    "start": "2027-01-04T02:19:12.572627+00:00",
    "title": "象限仪座流星雨",
    "visible": "可能"
+  },
+  "snow-20270101": {
+   "at": "2026-12-31T15:40:14+00:00",
+   "cm": 4.1,
+   "conf": "中",
+   "end": "2027-01-01T13:00:00+00:00",
+   "rare": true,
+   "score": 88.4,
+   "start": "2027-01-01T08:00:00+00:00",
+   "title": "下雪",
+   "visible": "能看到"
   }
  }
 }
