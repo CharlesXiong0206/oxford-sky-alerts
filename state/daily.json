@@ -1,12 +1,12 @@
 {
  "bad": [],
- "last_check": "2026-12-31",
+ "last_check": "2027-01-01",
  "last_report": "2026-12-30",
  "last_run": {
-  "at": "2026-12-31T15:40:14+00:00",
-  "mode": "extra",
+  "at": "2027-01-01T15:59:22+00:00",
+  "mode": "quiet",
   "trigger": "schedule",
-  "url": "https://github.com/CharlesXiong0206/oxford-sky-alerts/actions/runs/52992385091"
+  "url": "https://github.com/CharlesXiong0206/oxford-sky-alerts/actions/runs/53162437167"
  },
  "sent": {
   "meteor-QUA-2027": {
